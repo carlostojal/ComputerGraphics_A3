@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ComputerGraphics LANGUAGES CXX)
+project(Pickagram LANGUAGES CXX)
 
 find_package(OpenGL REQUIRED)
 find_package(GLEW REQUIRED)
@@ -19,8 +19,8 @@ if(NOT TARGET glm::glm)
     add_library(glm::glm ALIAS glm_headers)
 endif()
 
-add_executable(ComputerGraphics
-    src/mesh-loader.cpp
+add_executable(Pickagram
+    src/pickagram.cpp
     mgl/mglApp.cpp
     mgl/mglCamera.cpp
     mgl/mglError.cpp
@@ -28,10 +28,10 @@ add_executable(ComputerGraphics
     mgl/mglShader.cpp
 )
 
-target_compile_features(ComputerGraphics PRIVATE cxx_std_20)
-set_target_properties(ComputerGraphics PROPERTIES CXX_EXTENSIONS OFF)
-target_compile_definitions(ComputerGraphics PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(ComputerGraphics PRIVATE
+target_compile_features(Pickagram PRIVATE cxx_std_20)
+set_target_properties(Pickagram PROPERTIES CXX_EXTENSIONS OFF)
+target_compile_definitions(Pickagram PRIVATE $<$<CONFIG:Debug>:DEBUG>)
+target_link_libraries(Pickagram PRIVATE
     OpenGL::GL
     GLEW::GLEW
     glfw
@@ -39,14 +39,14 @@ target_link_libraries(ComputerGraphics PRIVATE
     assimp::assimp
 )
 
-set_property(TARGET ComputerGraphics PROPERTY
+set_property(TARGET Pickagram PROPERTY
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(WIN32)
-    add_custom_command(TARGET ComputerGraphics POST_BUILD
+    add_custom_command(TARGET Pickagram POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_RUNTIME_DLLS:ComputerGraphics>
-            $<TARGET_FILE_DIR:ComputerGraphics>
+            $<TARGET_RUNTIME_DLLS:Pickagram>
+            $<TARGET_FILE_DIR:Pickagram>
         COMMAND_EXPAND_LISTS
     )
 endif()

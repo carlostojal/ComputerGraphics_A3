@@ -1,0 +1,458 @@
+////////////////////////////////////////////////////////////////////////////////
+//
+//  Loading meshes from external files
+//
+// Copyright (c) 2023-26 by Carlos Martinho
+//
+// INTRODUCES:
+// MODEL DATA, ASSIMP, mglMesh.hpp
+//
+////////////////////////////////////////////////////////////////////////////////
+
+#include "../mgl/mgl.hpp" // IWYU pragma: keep
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <array>
+#include <cstddef>
+#include <memory>
+
+struct PiecePose {
+  glm::vec3 position{0.0f};
+  glm::vec3 rotationDegrees{0.0f};
+};
+
+struct OrbitCameraState {
+  glm::vec3 center = glm::vec3(0.0f);
+  glm::quat orientation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+  float distance = 1.0f;
+  bool orthographic = false;
+  float orthographicScale = 1.0f;
+};
+
+class TabletopMesh final : public mgl::IDrawable {
+public:
+  TabletopMesh() {
+    constexpr std::array<Vertex, 4> vertices = {
+        Vertex{{-0.6f, 0.0f, -0.6f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
+        Vertex{{0.6f, 0.0f, -0.6f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
+        Vertex{{0.6f, 0.0f, 0.6f}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
+        Vertex{{-0.6f, 0.0f, 0.6f}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}}};
+    constexpr std::array<GLuint, 6> indices = {0, 2, 1, 0, 3, 2};
+
+    glGenVertexArrays(1, &vaoId);
+    glBindVertexArray(vaoId);
+
+    glGenBuffers(1, &vertexBufferId);
+    glBindBuffer(GL_ARRAY_BUFFER, vertexBufferId);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices.data(),
+                 GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(mgl::Mesh::POSITION);
+    glVertexAttribPointer(mgl::Mesh::POSITION, 3, GL_FLOAT, GL_FALSE,
+                          sizeof(Vertex),
+                          reinterpret_cast<void *>(offsetof(Vertex, position)));
+    glEnableVertexAttribArray(mgl::Mesh::NORMAL);
+    glVertexAttribPointer(mgl::Mesh::NORMAL, 3, GL_FLOAT, GL_FALSE,
+                          sizeof(Vertex),
+                          reinterpret_cast<void *>(offsetof(Vertex, normal)));
+    glEnableVertexAttribArray(mgl::Mesh::TEXCOORD);
+    glVertexAttribPointer(
+        mgl::Mesh::TEXCOORD, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+        reinterpret_cast<void *>(offsetof(Vertex, texcoord)));
+
+    glGenBuffers(1, &indexBufferId);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferId);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices.data(),
+                 GL_STATIC_DRAW);
+    glBindVertexArray(0);
+  }
+
+  ~TabletopMesh() override {
+    if (glfwGetCurrentContext() != nullptr) {
+      glDeleteBuffers(1, &indexBufferId);
+      glDeleteBuffers(1, &vertexBufferId);
+      glDeleteVertexArrays(1, &vaoId);
+    }
+  }
+
+  TabletopMesh(const TabletopMesh &) = delete;
+  TabletopMesh &operator=(const TabletopMesh &) = delete;
+
+  void draw() override {
+    glBindVertexArray(vaoId);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray(0);
+  }
+
+private:
+  struct Vertex {
+    glm::vec3 position;
+    glm::vec3 normal;
+    glm::vec2 texcoord;
+  };
+
+  GLuint vaoId = 0;
+  GLuint vertexBufferId = 0;
+  GLuint indexBufferId = 0;
+};
+
+////////////////////////////////////////////////////////////////////////// MYAPP
+
+class MyApp : public mgl::App {
+public:
+  void initCallback(GLFWwindow *win) override;
+  void displayCallback(GLFWwindow *win, double elapsed) override;
+  void windowSizeCallback(GLFWwindow *win, int width, int height) override;
+  void keyCallback(GLFWwindow *win, int key, int scancode, int action,
+                   int mods) override;
+  void cursorCallback(GLFWwindow *win, double xpos, double ypos) override;
+  void mouseButtonCallback(GLFWwindow *win, int button, int action,
+                           int mods) override;
+
+private:
+  const GLuint uboBindingPoint = 0;
+
+  std::unique_ptr<mgl::ShaderProgram> shaders;
+  std::unique_ptr<mgl::Camera> camera;
+  std::array<OrbitCameraState, 2> cameraStates;
+  std::size_t activeCamera = 0;
+  GLint modelMatrixId = -1;
+  GLint baseColorId = -1;
+  std::array<std::unique_ptr<mgl::Mesh>, 7> pickagramMeshes;
+  std::array<PiecePose, 7> squareLayout{};
+  std::array<PiecePose, 7> snailLayout{};
+  std::array<mgl::SceneNode *, 7> pieceNodes{};
+  const std::array<glm::vec3, 7> pickagramColors = {
+      glm::vec3(0.18f, 0.35f, 0.9f),
+      glm::vec3(0.85f, 0.18f, 0.18f),
+      glm::vec3(0.18f, 0.85f, 0.18f),
+      glm::vec3(0.85f, 0.85f, 0.18f),
+      glm::vec3(0.18f, 0.85f, 0.85f),
+      glm::vec3(0.85f, 0.18f, 0.85f),
+      glm::vec3(0.5f, 0.5f, 0.5f) };
+  std::unique_ptr<mgl::SceneNode> sceneRoot;
+  mgl::SceneNode *tabletopNode = nullptr;
+  std::unique_ptr<TabletopMesh> tabletopMesh;
+  bool tabletopDragging = false;
+  double lastCursorX = 0.0;
+  double lastCursorY = 0.0;
+  float tabletopDragSpeed = 0.0025f;
+
+  void createMeshes();
+  void createShaderPrograms();
+  void createCamera();
+  void updateCameraView();
+  void createSceneGraph();
+  void defineLayouts();
+  void applyLayout(const std::array<PiecePose, 7> &layout);
+  void updateProjection(int width, int height);
+  void drawScene();
+};
+
+///////////////////////////////////////////////////////////////////////// MESHES
+
+void MyApp::createMeshes() {
+  const std::string meshDir = "assets/";
+  const std::array<std::string, 7> meshFiles = {
+      "01_large_triangle.obj",
+      "02_large_triangle.obj",
+      "03_parallelogram.obj",
+      "04_small_triangle.obj",
+      "05_square.obj",
+      "06_small_triangle.obj",
+      "07_medium_triangle.obj",
+  };
+
+  for (std::size_t i = 0; i < pickagramMeshes.size(); ++i) {
+    pickagramMeshes[i] = std::make_unique<mgl::Mesh>();
+    pickagramMeshes[i]->joinIdenticalVertices();
+    pickagramMeshes[i]->create(meshDir + meshFiles[i]);
+  }
+}
+
+///////////////////////////////////////////////////////////////////////// SHADER
+
+void MyApp::createShaderPrograms() {
+  shaders = std::make_unique<mgl::ShaderProgram>();
+  shaders->addShader(GL_VERTEX_SHADER, "src/scene-vert.glsl");
+  shaders->addShader(GL_FRAGMENT_SHADER, "src/scene-frag.glsl");
+
+  shaders->addAttribute(mgl::POSITION_ATTRIBUTE, mgl::Mesh::POSITION);
+  if (pickagramMeshes.front()->hasNormals()) {
+    shaders->addAttribute(mgl::NORMAL_ATTRIBUTE, mgl::Mesh::NORMAL);
+  }
+  if (pickagramMeshes.front()->hasTexcoords()) {
+    shaders->addAttribute(mgl::TEXCOORD_ATTRIBUTE, mgl::Mesh::TEXCOORD);
+  }
+
+  shaders->addUniform(mgl::MODEL_MATRIX);
+  shaders->addUniform("BaseColor");
+  shaders->addUniformBlock(mgl::CAMERA_BLOCK, uboBindingPoint);
+  shaders->create();
+
+  modelMatrixId = shaders->Uniforms[mgl::MODEL_MATRIX].index;
+  baseColorId = shaders->Uniforms["BaseColor"].index;
+}
+
+///////////////////////////////////////////////////////////////////////// CAMERA
+
+void MyApp::createCamera() {
+  camera = std::make_unique<mgl::Camera>(uboBindingPoint);
+
+  cameraStates[0].center = glm::vec3(0.0f, 0.15f, 0.0f);
+  cameraStates[0].distance = 1.35f;
+  cameraStates[0].orientation =
+      glm::angleAxis(glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
+      glm::angleAxis(glm::radians(-25.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+
+  cameraStates[1].center = glm::vec3(0.15f, 0.35f, 0.0f);
+  cameraStates[1].distance = 1.65f;
+  cameraStates[1].orientation =
+      glm::angleAxis(glm::radians(-45.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
+      glm::angleAxis(glm::radians(-35.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+
+  activeCamera = 0;
+  updateCameraView();
+}
+
+void MyApp::updateCameraView() {
+  if (!camera) {
+    return;
+  }
+
+  const OrbitCameraState &state = cameraStates[activeCamera];
+  const glm::vec3 offset =
+      state.orientation * glm::vec3(0.0f, 0.0f, state.distance);
+  const glm::vec3 eye = state.center + offset;
+  camera->setViewMatrix(
+      glm::lookAt(eye, state.center, glm::vec3(0.0f, 1.0f, 0.0f)));
+}
+
+void MyApp::updateProjection(int width, int height) {
+  if (!camera || width <= 0 || height <= 0) {
+    return;
+  }
+
+  const OrbitCameraState &state = cameraStates[activeCamera];
+  const float aspect = static_cast<float>(width) /
+                       static_cast<float>(height);
+  constexpr float fieldOfView = glm::radians(30.0f);
+  const float orthographicHalfHeight =
+      state.distance * glm::tan(fieldOfView * 0.5f) * state.orthographicScale;
+  const glm::mat4 projection = state.orthographic
+                                   ? glm::ortho(-orthographicHalfHeight * aspect,
+                                                orthographicHalfHeight * aspect,
+                                                -orthographicHalfHeight,
+                                                orthographicHalfHeight,
+                                                0.01f, 10.0f)
+                                   : glm::perspective(fieldOfView, aspect, 0.01f,
+                                                      10.0f);
+  camera->setProjectionMatrix(projection);
+}
+
+void MyApp::drawScene() {
+  if (sceneRoot != nullptr) {
+    sceneRoot->draw();
+  }
+}
+
+/////////////////////////////////////////////////////////////////////// INPUT
+
+void MyApp::keyCallback(GLFWwindow *win, int key, int scancode [[maybe_unused]],
+                        int action, int mods [[maybe_unused]]) {
+  if (action != GLFW_PRESS) {
+    return;
+  }
+
+  if (key == GLFW_KEY_LEFT) {
+    applyLayout(squareLayout);
+    return;
+  }
+  if (key == GLFW_KEY_RIGHT) {
+    applyLayout(snailLayout);
+    return;
+  }
+
+  if (key == GLFW_KEY_C) {
+    activeCamera = (activeCamera + 1) % cameraStates.size();
+    updateCameraView();
+  } else if (key == GLFW_KEY_P) {
+    cameraStates[activeCamera].orthographic =
+        !cameraStates[activeCamera].orthographic;
+  } else {
+    return;
+  }
+
+  int width = 0;
+  int height = 0;
+  glfwGetFramebufferSize(win, &width, &height);
+  updateProjection(width, height);
+}
+
+void MyApp::mouseButtonCallback(GLFWwindow *win, int button, int action,
+                                 int mods [[maybe_unused]]) {
+  if (button != GLFW_MOUSE_BUTTON_LEFT) {
+    return;
+  }
+
+  if (action == GLFW_PRESS) {
+    tabletopDragging = true;
+    glfwGetCursorPos(win, &lastCursorX, &lastCursorY);
+  } else if (action == GLFW_RELEASE) {
+    tabletopDragging = false;
+  }
+}
+
+void MyApp::cursorCallback(GLFWwindow *win [[maybe_unused]], double xpos,
+                           double ypos) {
+  if (!tabletopDragging || tabletopNode == nullptr || camera == nullptr) {
+    lastCursorX = xpos;
+    lastCursorY = ypos;
+    return;
+  }
+
+  const double deltaX = xpos - lastCursorX;
+  const double deltaY = ypos - lastCursorY;
+  lastCursorX = xpos;
+  lastCursorY = ypos;
+
+  const glm::mat4 inverseView = glm::inverse(camera->getViewMatrix());
+  const glm::vec3 right = glm::normalize(glm::vec3(inverseView[0]));
+  const glm::vec3 front = glm::normalize(-glm::vec3(inverseView[2]));
+
+  glm::mat4 tabletopMatrix = tabletopNode->localMatrix();
+  glm::vec3 translation = glm::vec3(tabletopMatrix[3]);
+  translation += tabletopDragSpeed *
+                 (static_cast<float>(deltaX) * right -
+                  static_cast<float>(deltaY) * front);
+  tabletopMatrix[3] = glm::vec4(translation, 1.0f);
+  tabletopNode->setLocalMatrix(tabletopMatrix);
+}
+
+//////////////////////////////////////////////////////////////////// SCENE GRAPH
+
+void MyApp::createSceneGraph() {
+  sceneRoot = std::make_unique<mgl::SceneNode>();
+  tabletopMesh = std::make_unique<TabletopMesh>();
+
+  std::unique_ptr<mgl::SceneNode> tabletop = std::make_unique<mgl::SceneNode>(
+      tabletopMesh.get(), shaders.get(), modelMatrixId, baseColorId,
+      glm::vec3(0.28f, 0.20f, 0.12f));
+  tabletop->setLocalMatrix(
+      glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.18f, 0.0f)));
+  tabletopNode = tabletop.get();
+  mgl::SceneNode *pickagramNode = tabletop->addChild(std::make_unique<mgl::SceneNode>());
+  sceneRoot->addChild(std::move(tabletop));
+
+  for (std::size_t i = 0; i < pickagramMeshes.size(); ++i) {
+    std::unique_ptr<mgl::SceneNode> piece = std::make_unique<mgl::SceneNode>(
+        pickagramMeshes[i].get(), shaders.get(), modelMatrixId, baseColorId,
+        pickagramColors[i]);
+
+    pieceNodes[i] = pickagramNode->addChild(std::move(piece));
+  }
+
+  defineLayouts();
+  applyLayout(squareLayout);
+}
+
+//////////////////////////////////////////////////////////////////////// LAYOUTS
+
+void MyApp::defineLayouts() {
+  // Same order as meshFiles. Positions are relative to the tabletop.
+  // Degrees use T * Rz * Ry * Rx; the OBJ origins differ between pieces.
+  // Shared Y origin keeps the tapered edges aligned in 3D, not just in XZ.
+  squareLayout = {{
+      {glm::vec3(-0.025821f, 0.027500f, 0.000000f),
+       glm::vec3(0.0f, 0.0f, 0.0f)},
+      {glm::vec3(0.000000f, 0.027500f, 0.025821f),
+       glm::vec3(0.0f, 180.0f, 0.0f)},
+      {glm::vec3(-0.009468f, 0.027500f, -0.031718f),
+       glm::vec3(180.0f, 0.0f, 0.0f)},
+      {glm::vec3(0.000000f, 0.027500f, -0.014200f),
+       glm::vec3(180.0f, 0.0f, 0.0f)},
+      {glm::vec3(0.019960f, 0.027500f, 0.000000f),
+       glm::vec3(0.0f, 0.0f, 0.0f)},
+      {glm::vec3(0.035785f, 0.027500f, 0.022250f),
+       glm::vec3(0.0f, 0.0f, 0.0f)},
+      {glm::vec3(0.029018f, 0.027500f, -0.029018f),
+       glm::vec3(180.0f, 0.0f, 0.0f)}
+  }};
+
+  // Reference silhouette in XY: diamond shell, triangular tail,
+  // parallelogram body, small triangular foot and neck, square head.
+  // All pieces share the same depth plane; rotations are in degrees.
+  snailLayout = {{
+      {glm::vec3(-0.018679f, 0.044500f, 0.000000f),
+       glm::vec3(90.0f, 0.0f, -180.0f)},
+      {glm::vec3(0.018679f, 0.044500f, 0.000000f),
+       glm::vec3(90.0f, 0.0f, 90.0f)},
+      {glm::vec3(0.053968f, 0.012782f, 0.000000f),
+       glm::vec3(-90.0f, 0.0f, -180.0f)},
+      {glm::vec3(0.022250f, 0.008050f, 0.000000f),
+       glm::vec3(90.0f, 0.0f, 0.0f)},
+      {glm::vec3(0.074886149f, 0.048818652f, 0.000000f),
+       glm::vec3(90.0f, 0.0f, -135.0f)},
+      {glm::vec3(0.079429310f, 0.021895561f, 0.000000f),
+       glm::vec3(90.0f, 0.0f, -135.0f)},
+      {glm::vec3(-0.031466252f, 0.009571397f, 0.000000f),
+       glm::vec3(90.0f, 0.0f, 135.0f)}
+  }};
+}
+
+void MyApp::applyLayout(const std::array<PiecePose, 7> &layout) {
+  for (std::size_t i = 0; i < pieceNodes.size(); ++i) {
+    const PiecePose &pose = layout[i];
+    const glm::vec3 angles = glm::radians(pose.rotationDegrees);
+
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position);
+    model = glm::rotate(model, angles.z, glm::vec3(0.0f, 0.0f, 1.0f));
+    model = glm::rotate(model, angles.y, glm::vec3(0.0f, 1.0f, 0.0f));
+    model = glm::rotate(model, angles.x, glm::vec3(1.0f, 0.0f, 0.0f));
+    pieceNodes[i]->setLocalMatrix(model);
+  }
+}
+
+////////////////////////////////////////////////////////////////////// CALLBACKS
+
+void MyApp::displayCallback(GLFWwindow *win [[maybe_unused]],
+                            double elapsed [[maybe_unused]]) {
+  drawScene();
+}
+
+void MyApp::initCallback(GLFWwindow *win [[maybe_unused]]) {
+  createMeshes();
+  createShaderPrograms(); // after mesh;
+  createSceneGraph();
+  createCamera();
+
+  int width = 0;
+  int height = 0;
+  glfwGetFramebufferSize(win, &width, &height);
+  updateProjection(width, height);
+}
+
+void MyApp::windowSizeCallback(GLFWwindow *win [[maybe_unused]], int width,
+                               int height) {
+  updateProjection(width, height);
+}
+
+/////////////////////////////////////////////////////////////////////////// MAIN
+
+int main() {
+
+  mgl::Engine &engine = mgl::Engine::getInstance();
+  engine.setApp(std::make_unique<MyApp>());
+#ifdef __APPLE__
+  engine.setOpenGL(4, 1);
+#else
+  engine.setOpenGL(4, 6);
+#endif
+  engine.setWindow(800, 600, "Pickagram", 0, 1);
+  engine.init();
+  engine.run();
+  return EXIT_SUCCESS;
+}
+
+////////////////////////////////////////////////////////////////////////////////
