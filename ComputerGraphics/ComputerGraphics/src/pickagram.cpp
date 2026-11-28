@@ -13,7 +13,9 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 
@@ -27,7 +29,6 @@ struct OrbitCameraState {
   glm::quat orientation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
   float distance = 1.0f;
   bool orthographic = false;
-  float orthographicScale = 1.0f;
 };
 
 class TabletopMesh final : public mgl::IDrawable {
@@ -104,11 +105,13 @@ public:
   void initCallback(GLFWwindow *win) override;
   void displayCallback(GLFWwindow *win, double elapsed) override;
   void windowSizeCallback(GLFWwindow *win, int width, int height) override;
+  void windowFocusCallback(GLFWwindow *win, int focused) override;
   void keyCallback(GLFWwindow *win, int key, int scancode, int action,
                    int mods) override;
   void cursorCallback(GLFWwindow *win, double xpos, double ypos) override;
   void mouseButtonCallback(GLFWwindow *win, int button, int action,
                            int mods) override;
+  void scrollCallback(GLFWwindow *win, double xoffset, double yoffset) override;
 
 private:
   const GLuint uboBindingPoint = 0;
@@ -135,6 +138,11 @@ private:
   mgl::SceneNode *tabletopNode = nullptr;
   std::unique_ptr<TabletopMesh> tabletopMesh;
   bool tabletopDragging = false;
+  bool cameraDragging = false;
+  const float orbitSensitivity = 0.005f;
+  const float zoomSensitivity = 0.12f;
+  const float minCameraDistance = 0.12f;
+  const float maxCameraDistance = 5.0f;
   double lastCursorX = 0.0;
   double lastCursorY = 0.0;
   float tabletopDragSpeed = 0.0025f;
@@ -143,6 +151,7 @@ private:
   void createShaderPrograms();
   void createCamera();
   void updateCameraView();
+  void orbitCamera(double deltaX, double deltaY);
   void createSceneGraph();
   void defineLayouts();
   void applyLayout(const std::array<PiecePose, 7> &layout);
@@ -200,17 +209,17 @@ void MyApp::createShaderPrograms() {
 void MyApp::createCamera() {
   camera = std::make_unique<mgl::Camera>(uboBindingPoint);
 
-  cameraStates[0].center = glm::vec3(0.0f, 0.15f, 0.0f);
-  cameraStates[0].distance = 1.35f;
+  cameraStates[0].center = glm::vec3(0.0f, -0.1525f, 0.0f);
+  cameraStates[0].distance = 0.36f;
   cameraStates[0].orientation =
       glm::angleAxis(glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
-      glm::angleAxis(glm::radians(-25.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+      glm::angleAxis(glm::radians(-50.0f), glm::vec3(1.0f, 0.0f, 0.0f));
 
-  cameraStates[1].center = glm::vec3(0.15f, 0.35f, 0.0f);
-  cameraStates[1].distance = 1.65f;
+  cameraStates[1].center = glm::vec3(0.01303375f, -0.1355f, 0.0f);
+  cameraStates[1].distance = 0.42f;
   cameraStates[1].orientation =
-      glm::angleAxis(glm::radians(-45.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
-      glm::angleAxis(glm::radians(-35.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+      glm::angleAxis(glm::radians(10.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
+      glm::angleAxis(glm::radians(-10.0f), glm::vec3(1.0f, 0.0f, 0.0f));
 
   activeCamera = 0;
   updateCameraView();
@@ -225,8 +234,23 @@ void MyApp::updateCameraView() {
   const glm::vec3 offset =
       state.orientation * glm::vec3(0.0f, 0.0f, state.distance);
   const glm::vec3 eye = state.center + offset;
-  camera->setViewMatrix(
-      glm::lookAt(eye, state.center, glm::vec3(0.0f, 1.0f, 0.0f)));
+  const glm::vec3 up = state.orientation * glm::vec3(0.0f, 1.0f, 0.0f);
+  camera->setViewMatrix(glm::lookAt(eye, state.center, up));
+}
+
+void MyApp::orbitCamera(double deltaX, double deltaY) {
+  OrbitCameraState &state = cameraStates[activeCamera];
+  const glm::quat horizontalRotation = glm::angleAxis(
+      -static_cast<float>(deltaX) * orbitSensitivity,
+      glm::vec3(0.0f, 1.0f, 0.0f));
+  const glm::quat verticalRotation = glm::angleAxis(
+      -static_cast<float>(deltaY) * orbitSensitivity,
+      glm::vec3(1.0f, 0.0f, 0.0f));
+
+  // Left multiplication uses world Y; right multiplication uses local X.
+  state.orientation = glm::normalize(
+      horizontalRotation * state.orientation * verticalRotation);
+  updateCameraView();
 }
 
 void MyApp::updateProjection(int width, int height) {
@@ -239,7 +263,7 @@ void MyApp::updateProjection(int width, int height) {
                        static_cast<float>(height);
   constexpr float fieldOfView = glm::radians(30.0f);
   const float orthographicHalfHeight =
-      state.distance * glm::tan(fieldOfView * 0.5f) * state.orthographicScale;
+      state.distance * glm::tan(fieldOfView * 0.5f);
   const glm::mat4 projection = state.orthographic
                                    ? glm::ortho(-orthographicHalfHeight * aspect,
                                                 orthographicHalfHeight * aspect,
@@ -276,6 +300,7 @@ void MyApp::keyCallback(GLFWwindow *win, int key, int scancode [[maybe_unused]],
 
   if (key == GLFW_KEY_C) {
     activeCamera = (activeCamera + 1) % cameraStates.size();
+    glfwGetCursorPos(win, &lastCursorX, &lastCursorY);
     updateCameraView();
   } else if (key == GLFW_KEY_P) {
     cameraStates[activeCamera].orthographic =
@@ -292,30 +317,57 @@ void MyApp::keyCallback(GLFWwindow *win, int key, int scancode [[maybe_unused]],
 
 void MyApp::mouseButtonCallback(GLFWwindow *win, int button, int action,
                                  int mods [[maybe_unused]]) {
-  if (button != GLFW_MOUSE_BUTTON_LEFT) {
+  if (button == GLFW_MOUSE_BUTTON_LEFT) {
+    tabletopDragging = action == GLFW_PRESS;
+  } else if (button == GLFW_MOUSE_BUTTON_RIGHT) {
+    cameraDragging = action == GLFW_PRESS;
+  } else {
     return;
   }
 
-  if (action == GLFW_PRESS) {
-    tabletopDragging = true;
-    glfwGetCursorPos(win, &lastCursorX, &lastCursorY);
-  } else if (action == GLFW_RELEASE) {
+  glfwGetCursorPos(win, &lastCursorX, &lastCursorY);
+}
+
+void MyApp::scrollCallback(GLFWwindow *win, double xoffset [[maybe_unused]],
+                           double yoffset) {
+  OrbitCameraState &state = cameraStates[activeCamera];
+  const float zoomFactor =
+      std::exp(-static_cast<float>(yoffset) * zoomSensitivity);
+  state.distance = std::clamp(state.distance * zoomFactor,
+                              minCameraDistance, maxCameraDistance);
+  updateCameraView();
+
+  int width = 0;
+  int height = 0;
+  glfwGetFramebufferSize(win, &width, &height);
+  updateProjection(width, height);
+}
+
+void MyApp::windowFocusCallback(GLFWwindow *win, int focused) {
+  if (focused == GLFW_FALSE) {
     tabletopDragging = false;
+    cameraDragging = false;
   }
+  glfwGetCursorPos(win, &lastCursorX, &lastCursorY);
 }
 
 void MyApp::cursorCallback(GLFWwindow *win [[maybe_unused]], double xpos,
                            double ypos) {
-  if (!tabletopDragging || tabletopNode == nullptr || camera == nullptr) {
-    lastCursorX = xpos;
-    lastCursorY = ypos;
-    return;
-  }
-
   const double deltaX = xpos - lastCursorX;
   const double deltaY = ypos - lastCursorY;
   lastCursorX = xpos;
   lastCursorY = ypos;
+
+  if (camera == nullptr) {
+    return;
+  }
+  if (cameraDragging) {
+    orbitCamera(deltaX, deltaY);
+    return;
+  }
+  if (!tabletopDragging || tabletopNode == nullptr) {
+    return;
+  }
 
   const glm::mat4 inverseView = glm::inverse(camera->getViewMatrix());
   const glm::vec3 right = glm::normalize(glm::vec3(inverseView[0]));

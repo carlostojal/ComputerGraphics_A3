@@ -29,6 +29,8 @@ public:
   virtual void initCallback(GLFWwindow *window [[maybe_unused]]) {}
   virtual void displayCallback(GLFWwindow *window [[maybe_unused]],
                                double elapsed [[maybe_unused]]) {}
+  virtual void windowFocusCallback(GLFWwindow *window [[maybe_unused]],
+                                   int focused [[maybe_unused]]) {}
   virtual void windowCloseCallback(GLFWwindow *window [[maybe_unused]]) {}
   virtual void windowSizeCallback(GLFWwindow *window [[maybe_unused]],
                                   int width [[maybe_unused]],

@@ -23,6 +23,13 @@ static void window_close_callback(GLFWwindow *window) {
     app->windowCloseCallback(window);
 }
 
+static void window_focus_callback(GLFWwindow *window, int focused) {
+  mgl::App *app = mgl::Engine::getInstance().getApp();
+  if (app) {
+    app->windowFocusCallback(window, focused);
+  }
+}
+
 static void framebuffer_size_callback(GLFWwindow *window, int width,
                                       int height) {
   Engine::getInstance().WindowWidth = width;
@@ -142,6 +149,7 @@ void Engine::setupCallbacks() {
   glfwSetScrollCallback(Window, scroll_callback);
   glfwSetJoystickCallback(joystick_callback);
   glfwSetWindowCloseCallback(Window, window_close_callback);
+  glfwSetWindowFocusCallback(Window, window_focus_callback);
   glfwSetFramebufferSizeCallback(Window, framebuffer_size_callback);
 }
 
