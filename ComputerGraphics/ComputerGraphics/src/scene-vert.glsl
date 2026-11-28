@@ -1,4 +1,4 @@
-#version 460 core
+#version 410 core
 
 layout(location = 1) in vec3 inPosition;
 layout(location = 2) in vec3 inNormal;
@@ -19,7 +19,7 @@ void main(void)
 {
 	vec4 MCPosition = vec4(inPosition, 1.0);
 	exPosition = vec3(ModelMatrix * MCPosition);
-	exNormal = mat3(transpose(inverse(ModelMatrix))) * inNormal;
+ exNormal = normalize(mat3(transpose(inverse(ModelMatrix))) * inNormal);
 	exTexcoord = inTexcoord;
 
 	gl_Position = ProjectionMatrix * ViewMatrix * ModelMatrix * MCPosition;

@@ -1,4 +1,4 @@
-#version 460 core
+#version 410 core
 
 in vec3 exPosition;
 in vec2 exTexcoord;

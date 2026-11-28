@@ -70,6 +70,9 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <LocalDebuggerWorkingDirectory>$(ProjectDir)</LocalDebuggerWorkingDirectory>
+  </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
@@ -174,8 +177,8 @@ xcopy /y $(SolutionDir)libraries\assimp\bin\x64\assimp-vc145-mt.dll $(OutDir)</C
     <ClInclude Include="mgl\mglShader.hpp" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="src\cube-fs.glsl" />
-    <None Include="src\cube-vs.glsl" />
+    <None Include="src\scene-frag.glsl" />
+    <None Include="src\scene-vert.glsl" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

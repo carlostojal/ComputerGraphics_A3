@@ -143,7 +143,7 @@ private:
 ///////////////////////////////////////////////////////////////////////// MESHES
 
 void MyApp::createMeshes() {
-  const std::string meshDir = "..\\..\\assets\\";
+  const std::string meshDir = "assets/";
   const std::array<std::string, 7> meshFiles = { //todo: rewrite to 7 elements
       // "cube.obj",
       // "cube.obj"
@@ -167,8 +167,8 @@ void MyApp::createMeshes() {
 
 void MyApp::createShaderPrograms() {
   Shaders = std::make_unique<mgl::ShaderProgram>();
-  Shaders->addShader(GL_VERTEX_SHADER, "src/cube-vs.glsl");
-  Shaders->addShader(GL_FRAGMENT_SHADER, "src/cube-fs.glsl");
+  Shaders->addShader(GL_VERTEX_SHADER, "src/scene-vert.glsl");
+  Shaders->addShader(GL_FRAGMENT_SHADER, "src/scene-frag.glsl");
 
   Shaders->addAttribute(mgl::POSITION_ATTRIBUTE, mgl::Mesh::POSITION);
   if (PickagramMeshes.front()->hasNormals()) {
@@ -375,7 +375,11 @@ int main() {
 
   mgl::Engine &engine = mgl::Engine::getInstance();
   engine.setApp(std::make_unique<MyApp>());
+#ifdef __APPLE__
+  engine.setOpenGL(4, 1);
+#else
   engine.setOpenGL(4, 6);
+#endif
   engine.setWindow(800, 600, "Mesh Loader", 0, 1);
   engine.init();
   engine.run();

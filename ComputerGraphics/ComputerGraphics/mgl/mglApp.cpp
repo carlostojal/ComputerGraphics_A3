@@ -155,6 +155,9 @@ void Engine::setupGLFW() {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, GlMajor);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, GlMinor);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+#ifdef __APPLE__
+  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+#endif
 #ifdef DEBUG
   glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GLFW_TRUE);
 #endif

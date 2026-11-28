@@ -64,7 +64,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="src\cube-fs.glsl" />
-    <None Include="src\cube-vs.glsl" />
+    <None Include="src\scene-frag.glsl" />
+    <None Include="src\scene-vert.glsl" />
   </ItemGroup>
 </Project>
