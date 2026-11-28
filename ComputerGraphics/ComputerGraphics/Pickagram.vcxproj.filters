@@ -30,7 +30,7 @@
     <ClCompile Include="mgl\mglShader.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\mesh-loader.cpp">
+    <ClCompile Include="src\pickagram.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
