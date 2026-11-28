@@ -126,6 +126,8 @@ private:
   std::array<PiecePose, 7> squareLayout{};
   std::array<PiecePose, 7> snailLayout{};
   std::array<mgl::SceneNode *, 7> pieceNodes{};
+  float animationProgress = 0.0f;
+  const float animationDuration = 3.0f;
   const std::array<glm::vec3, 7> pickagramColors = {
       glm::vec3(0.18f, 0.35f, 0.9f),
       glm::vec3(0.85f, 0.18f, 0.18f),
@@ -154,7 +156,9 @@ private:
   void orbitCamera(double deltaX, double deltaY);
   void createSceneGraph();
   void defineLayouts();
-  void applyLayout(const std::array<PiecePose, 7> &layout);
+  glm::quat quaternionFromEuler(const glm::vec3 &rotationDegrees);
+  void updateAnimation(GLFWwindow *win, double elapsed);
+  void applyAnimationPose();
   void updateProjection(int width, int height);
   void drawScene();
 };
@@ -289,15 +293,6 @@ void MyApp::keyCallback(GLFWwindow *win, int key, int scancode [[maybe_unused]],
     return;
   }
 
-  if (key == GLFW_KEY_LEFT) {
-    applyLayout(squareLayout);
-    return;
-  }
-  if (key == GLFW_KEY_RIGHT) {
-    applyLayout(snailLayout);
-    return;
-  }
-
   if (key == GLFW_KEY_C) {
     activeCamera = (activeCamera + 1) % cameraStates.size();
     glfwGetCursorPos(win, &lastCursorX, &lastCursorY);
@@ -406,7 +401,7 @@ void MyApp::createSceneGraph() {
   }
 
   defineLayouts();
-  applyLayout(squareLayout);
+  applyAnimationPose();
 }
 
 //////////////////////////////////////////////////////////////////////// LAYOUTS
@@ -453,23 +448,60 @@ void MyApp::defineLayouts() {
   }};
 }
 
-void MyApp::applyLayout(const std::array<PiecePose, 7> &layout) {
-  for (std::size_t i = 0; i < pieceNodes.size(); ++i) {
-    const PiecePose &pose = layout[i];
-    const glm::vec3 angles = glm::radians(pose.rotationDegrees);
+glm::quat MyApp::quaternionFromEuler(const glm::vec3 &rotationDegrees) {
+  const glm::vec3 angles = glm::radians(rotationDegrees);
+  const glm::quat rotationX = glm::angleAxis(
+      angles.x, glm::vec3(1.0f, 0.0f, 0.0f));
+  const glm::quat rotationY = glm::angleAxis(
+      angles.y, glm::vec3(0.0f, 1.0f, 0.0f));
+  const glm::quat rotationZ = glm::angleAxis(
+      angles.z, glm::vec3(0.0f, 0.0f, 1.0f));
 
-    glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position);
-    model = glm::rotate(model, angles.z, glm::vec3(0.0f, 0.0f, 1.0f));
-    model = glm::rotate(model, angles.y, glm::vec3(0.0f, 1.0f, 0.0f));
-    model = glm::rotate(model, angles.x, glm::vec3(1.0f, 0.0f, 0.0f));
-    pieceNodes[i]->setLocalMatrix(model);
+  // Match the layout convention: T * Rz * Ry * Rx.
+  return glm::normalize(rotationZ * rotationY * rotationX);
+}
+
+void MyApp::updateAnimation(GLFWwindow *win, double elapsed) {
+  float direction = 0.0f;
+  if (glfwGetWindowAttrib(win, GLFW_FOCUSED) == GLFW_TRUE) {
+    if (glfwGetKey(win, GLFW_KEY_RIGHT) == GLFW_PRESS) {
+      direction += 1.0f;
+    }
+    if (glfwGetKey(win, GLFW_KEY_LEFT) == GLFW_PRESS) {
+      direction -= 1.0f;
+    }
+  }
+
+  animationProgress = std::clamp(
+      animationProgress +
+          direction * static_cast<float>(elapsed) / animationDuration,
+      0.0f, 1.0f);
+  applyAnimationPose();
+}
+
+void MyApp::applyAnimationPose() {
+  for (std::size_t i = 0; i < pieceNodes.size(); ++i) {
+    const PiecePose &squarePose = squareLayout[i];
+    const PiecePose &snailPose = snailLayout[i];
+    const glm::quat squareRotation =
+        quaternionFromEuler(squarePose.rotationDegrees);
+    const glm::quat snailRotation =
+        quaternionFromEuler(snailPose.rotationDegrees);
+
+    const glm::vec3 position = glm::mix(
+        squarePose.position, snailPose.position, animationProgress);
+    const glm::quat rotation = glm::normalize(glm::slerp(
+        squareRotation, snailRotation, animationProgress));
+    const glm::mat4 translation =
+        glm::translate(glm::mat4(1.0f), position);
+    pieceNodes[i]->setLocalMatrix(translation * glm::mat4_cast(rotation));
   }
 }
 
 ////////////////////////////////////////////////////////////////////// CALLBACKS
 
-void MyApp::displayCallback(GLFWwindow *win [[maybe_unused]],
-                            double elapsed [[maybe_unused]]) {
+void MyApp::displayCallback(GLFWwindow *win, double elapsed) {
+  updateAnimation(win, elapsed);
   drawScene();
 }
 
